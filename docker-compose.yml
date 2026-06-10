@@ -1,0 +1,26 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: evostate_app
+    ports:
+      - "3000:3000"
+    environment:
+      - DATABASE_URL=file:./prisma/dev.db
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - JWT_SECRET=${JWT_SECRET}
+      - NEXT_PUBLIC_APP_URL=http://localhost:3000
+      - NODE_ENV=development
+    volumes:
+      # Hot reload: mount source code
+      - .:/app
+      # Don't override node_modules from container (compiled natives)
+      - /app/node_modules
+      # Persist SQLite database even if the container rebuilds
+      - evostate_db:/app/prisma
+    restart: unless-stopped
+
+volumes:
+  evostate_db:
+    driver: local

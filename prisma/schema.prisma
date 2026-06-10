@@ -1,0 +1,179 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../node_modules/.prisma/client"
+  engineType = "library"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// ============================================
+// USER / PROFILE
+// ============================================
+model User {
+  id          String   @id @default(cuid())
+  email       String   @unique
+  password    String   // bcrypt hashed
+  fullName    String?  @map("full_name")
+  lastSeenAt  DateTime? @map("last_seen_at") // última vez que interactuó con Evo
+  avatarState String   @default("neutral") @map("avatar_state") // neutral | happy | sad | excited
+  preferences String?  @default("{}") // user preferences JSON string
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  areas        Area[]
+  subAreas     SubArea[]
+  thoughts     Thought[]
+  chatMessages ChatMessage[]
+  areaHealths  AreaHealth[]
+  userPreferences UserPreferences?
+
+  @@map("users")
+}
+
+// ============================================
+// AREAS DE VIDA (personalizables por usuario)
+// ============================================
+model Area {
+  id          String   @id @default(cuid())
+  userId      String   @map("user_id")
+  name        String   // max 40 chars, libre
+  icon        String   @default("💡") // emoji o nombre de ícono
+  color       String   @default("#a78bfa") // hex color
+  description String?
+  sortOrder   Int      @default(0) @map("sort_order")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subAreas  SubArea[]
+  thoughts  Thought[]
+  health    AreaHealth?
+
+  @@index([userId])
+  @@map("areas")
+}
+
+// ============================================
+// SUB-AREAS (dentro de cada área)
+// ============================================
+model SubArea {
+  id              String   @id @default(cuid())
+  areaId          String   @map("area_id")
+  userId          String   @map("user_id")
+  name            String   // max 40 chars
+  icon            String?  // emoji opcional, hereda color del area padre
+  sortOrder       Int      @default(0) @map("sort_order")
+  parentSubAreaId String?  @map("parent_subarea_id") // anidamiento futuro
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  area           Area      @relation(fields: [areaId], references: [id], onDelete: Cascade)
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parentSubArea  SubArea?  @relation("SubAreaHierarchy", fields: [parentSubAreaId], references: [id])
+  childSubAreas  SubArea[] @relation("SubAreaHierarchy")
+  thoughts       Thought[]
+
+  @@index([areaId])
+  @@index([userId])
+  @@map("subareas")
+}
+
+// ============================================
+// PENSAMIENTOS (unidad básica de captura)
+// ============================================
+model Thought {
+  id                       String   @id @default(cuid())
+  userId                   String   @map("user_id")
+  areaId                   String?  @map("area_id")
+  subAreaId                String?  @map("subarea_id")
+  content                  String
+  sentiment                String?  // positive | neutral | negative
+  sentimentScore           Float?   @map("sentiment_score") // -1 a 1
+  classificationConfidence Float?   @map("classification_confidence") // 0 a 1
+  isManuallyClassified     Boolean  @default(false) @map("is_manually_classified")
+  metadata                 String?  @default("{}")
+  isArchived               Boolean  @default(false) @map("is_archived")
+  createdAt                DateTime @default(now()) @map("created_at")
+  updatedAt                DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  area         Area?         @relation(fields: [areaId], references: [id], onDelete: SetNull)
+  subArea      SubArea?      @relation(fields: [subAreaId], references: [id], onDelete: SetNull)
+  chatMessages ChatMessage[]
+
+  @@index([userId])
+  @@index([areaId])
+  @@index([subAreaId])
+  @@map("thoughts")
+}
+
+// ============================================
+// HISTORIAL DE CHAT
+// ============================================
+model ChatMessage {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  role      String   // "user" | "assistant"
+  content   String
+  thoughtId String?  @map("thought_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  thought Thought? @relation(fields: [thoughtId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([thoughtId])
+  @@map("chat_messages")
+}
+
+// ============================================
+// PREFERENCIAS DE USUARIO
+// ============================================
+model UserPreferences {
+  id                      String  @id @default(cuid())
+  userId                  String  @unique @map("user_id")
+  enableProactiveMessages Boolean @default(true) @map("enable_proactive_messages")
+  enableFollowUpQuestions Boolean @default(true) @map("enable_followup_questions")
+  enableInactiveAreaAlerts Boolean @default(true) @map("enable_inactive_area_alerts")
+  createdAt               DateTime @default(now()) @map("created_at")
+  updatedAt               DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_preferences")
+}
+
+// ============================================
+// SALUD DE ÁREAS
+// ============================================
+model AreaHealth {
+  id             String   @id @default(cuid())
+  userId         String   @map("user_id")
+  areaId         String   @unique @map("area_id") // one health record per area
+  healthScore    Float    @default(0) @map("health_score") // 0 a 100
+  lastActivityAt DateTime? @map("last_activity_at")
+  totalThoughts  Int      @default(0) @map("total_thoughts")
+  weeklyThoughts Int      @default(0) @map("weekly_thoughts")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  area Area @relation(fields: [areaId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, areaId])
+  @@index([userId])
+  @@map("area_health")
+}

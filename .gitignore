@@ -1,0 +1,26 @@
+# Dependencies
+/node_modules
+
+# Next.js
+/.next
+/out
+next-env.d.ts
+tsconfig.tsbuildinfo
+
+# Environment — NUNCA commitear secretos
+.env
+.env.local
+.env*.local
+
+# Database (SQLite local)
+*.db
+*.db-journal
+prisma/dev.db
+
+# Misc
+.DS_Store
+*.pem
+npm-debug.log*
+
+# Platform
+.abacus.donotdelete
