@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { jwtVerify } from 'jose';
 
-const JWT_SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET || 'evostate_default_secret_change_me'
-);
+if (!process.env.JWT_SECRET) {
+  throw new Error(
+    'JWT_SECRET no está definido. Configura la variable de entorno antes de iniciar la app.'
+  );
+}
+const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET);
 
 // Routes that require authentication
 const PROTECTED_ROUTES = ['/', '/dashboard'];

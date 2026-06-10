@@ -32,10 +32,8 @@ export default function LoginPage() {
         return;
       }
 
-      login(data.user, data.token);
-
-      // Set cookie for middleware
-      document.cookie = `evostate-token=${data.token}; path=/; max-age=${7 * 24 * 60 * 60}; SameSite=Lax`;
+      // El servidor setea la cookie de sesión httpOnly en la respuesta
+      login(data.user);
 
       router.push('/');
     } catch {

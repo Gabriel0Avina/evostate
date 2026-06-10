@@ -31,16 +31,15 @@ export function useProactive(): ProactiveState {
   const [showProactive, setShowProactive] = useState(false);
   const [loading, setLoading] = useState(false);
   const [hasFetched, setHasFetched] = useState(false);
-  const { token, user } = useAuthStore();
+  // La sesión viaja en una cookie httpOnly; no se necesita header de auth
+  const { user } = useAuthStore();
 
   const fetchProactive = useCallback(async () => {
-    if (!token || !user?.id) return;
+    if (!user?.id) return;
 
     setLoading(true);
     try {
-      const res = await fetch('/api/proactive', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await fetch('/api/proactive');
 
       if (!res.ok) {
         console.warn('[useProactive] Failed to fetch proactive data');
@@ -64,15 +63,15 @@ export function useProactive(): ProactiveState {
     } finally {
       setLoading(false);
     }
-  }, [token, user?.id]);
+  }, [user?.id]);
 
   // Fetch proactive on mount (once)
   useEffect(() => {
-    if (!hasFetched && token && user?.id) {
+    if (!hasFetched && user?.id) {
       setHasFetched(true);
       fetchProactive();
     }
-  }, [hasFetched, token, user?.id, fetchProactive]);
+  }, [hasFetched, user?.id, fetchProactive]);
 
   const dismissProactive = useCallback(() => {
     setShowProactive(false);

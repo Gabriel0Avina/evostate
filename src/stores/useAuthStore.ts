@@ -8,29 +8,33 @@ export interface AuthUser {
   avatarState?: string;
 }
 
+// El token de sesión vive en una cookie httpOnly seteada por el servidor —
+// nunca se guarda en localStorage ni en este store (mitiga robo por XSS).
 interface AuthState {
   user: AuthUser | null;
-  token: string | null;
   isAuthenticated: boolean;
-  setAuth: (user: AuthUser, token: string) => void;
-  login: (user: AuthUser, token: string) => void;
+  hasHydrated: boolean;
+  setAuth: (user: AuthUser) => void;
+  login: (user: AuthUser) => void;
   logout: () => void;
   updateUser: (data: Partial<AuthUser>) => void;
+  setHasHydrated: (value: boolean) => void;
 }
 
 export const useAuthStore = create<AuthState>()(
   persist(
     (set) => ({
       user: null,
-      token: null,
       isAuthenticated: false,
-      setAuth: (user, token) => set({ user, token, isAuthenticated: true }),
-      login: (user, token) => set({ user, token, isAuthenticated: true }),
-      logout: () => set({ user: null, token: null, isAuthenticated: false }),
+      hasHydrated: false,
+      setAuth: (user) => set({ user, isAuthenticated: true }),
+      login: (user) => set({ user, isAuthenticated: true }),
+      logout: () => set({ user: null, isAuthenticated: false }),
       updateUser: (data) =>
         set((state) => ({
           user: state.user ? { ...state.user, ...data } : null,
         })),
+      setHasHydrated: (value) => set({ hasHydrated: value }),
     }),
     {
       name: 'evostate-auth',
@@ -45,9 +49,11 @@ export const useAuthStore = create<AuthState>()(
       }),
       partialize: (state) => ({
         user: state.user,
-        token: state.token,
         isAuthenticated: state.isAuthenticated,
       }),
+      onRehydrateStorage: () => (state) => {
+        state?.setHasHydrated(true);
+      },
     }
   )
 );

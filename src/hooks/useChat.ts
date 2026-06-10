@@ -68,7 +68,8 @@ export function useChat(): UseChatReturn {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastFollowUp, setLastFollowUp] = useState<{ question: string; type: string } | null>(null);
-  const { user, token } = useAuthStore();
+  // La sesión viaja en una cookie httpOnly; no se necesita header de auth
+  const { user } = useAuthStore();
   const { setState: setAvatarState } = useAvatarStore();
   const { addThought } = useThoughtsStore();
   const queryClient = useQueryClient();
@@ -78,10 +79,8 @@ export function useChat(): UseChatReturn {
   const { isLoading: isLoadingHistory, refetch: loadHistory } = useQuery({
     queryKey: ['chatHistory', user?.id],
     queryFn: async () => {
-      if (!user?.id || !token) return [];
-      const res = await fetch('/api/chat', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      if (!user?.id) return [];
+      const res = await fetch('/api/chat');
       if (!res.ok) return [];
       const data = await res.json();
       const history: ChatMessage[] = (data.messages ?? []).map(
@@ -97,7 +96,7 @@ export function useChat(): UseChatReturn {
       setMessages(history);
       return history;
     },
-    enabled: !!user?.id && !!token,
+    enabled: !!user?.id,
     staleTime: 1000 * 60 * 5,
   });
 
@@ -121,10 +120,7 @@ export function useChat(): UseChatReturn {
         abortRef.current = new AbortController();
         const res = await fetch('/api/chat', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ message: content.trim() }),
           signal: abortRef.current.signal,
         });
@@ -249,7 +245,7 @@ export function useChat(): UseChatReturn {
         setLoading(false);
       }
     },
-    [loading, token, addThought, setAvatarState, queryClient]
+    [loading, addThought, setAvatarState, queryClient]
   );
 
   const reclassifyMessage = useCallback(
@@ -273,10 +269,7 @@ export function useChat(): UseChatReturn {
       try {
         await fetch('/api/thoughts', {
           method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id: thoughtId, areaId, isManuallyClassified: true }),
         });
         queryClient.invalidateQueries({ queryKey: ['thoughts'] });
@@ -284,7 +277,7 @@ export function useChat(): UseChatReturn {
         console.error('[reclassifyMessage] Error:', err);
       }
     },
-    [token, queryClient]
+    [queryClient]
   );
 
   const clearError = useCallback(() => setError(null), []);

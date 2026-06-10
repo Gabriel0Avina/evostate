@@ -5,24 +5,23 @@ import { useAuthStore } from '@/stores/useAuthStore';
 import { useAreasStore, type AreaItem } from '@/stores/useAreasStore';
 
 export function useAreas() {
-  const { token } = useAuthStore();
+  // La sesión viaja en una cookie httpOnly; no se necesita header de auth
+  const { user } = useAuthStore();
   const { areas, subAreas, setAreas, setSubAreas, addArea, removeArea, updateArea } =
     useAreasStore();
   const queryClient = useQueryClient();
 
   const headers = (): HeadersInit => ({
     'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
   });
 
   // Fetch areas
   const { isLoading, error, refetch } = useQuery<AreaItem[]>({
-    queryKey: ['areas', token],
+    queryKey: ['areas', user?.id],
     queryFn: async () => {
-      if (!token) return [];
       const [areasRes, subAreasRes] = await Promise.all([
-        fetch('/api/areas', { headers: headers() }),
-        fetch('/api/subareas', { headers: headers() }),
+        fetch('/api/areas'),
+        fetch('/api/subareas'),
       ]);
       const areasData = areasRes.ok ? await areasRes.json() : { areas: [] };
       const subAreasData = subAreasRes.ok ? await subAreasRes.json() : { subAreas: [] };
@@ -30,7 +29,7 @@ export function useAreas() {
       setSubAreas(subAreasData.subAreas ?? []);
       return areasData.areas ?? [];
     },
-    enabled: !!token,
+    enabled: !!user?.id,
     staleTime: 1000 * 60 * 5,
   });
 

@@ -1,22 +1,34 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma/client';
-import { comparePassword, generateToken } from '@/lib/auth';
+import { comparePassword, generateToken, normalizeEmail, setAuthCookie } from '@/lib/auth';
+import { rateLimit, getClientIp } from '@/lib/rate-limit';
 
 export async function POST(req: NextRequest) {
   try {
+    const ip = getClientIp(req);
+    const limit = rateLimit(`login:${ip}`, 10, 15 * 60 * 1000);
+    if (!limit.allowed) {
+      return NextResponse.json(
+        { error: 'Demasiados intentos. Intenta de nuevo más tarde.' },
+        { status: 429, headers: { 'Retry-After': String(limit.retryAfterSeconds) } }
+      );
+    }
+
     const body = await req.json();
-    const { email, password } = body as {
+    const { email: rawEmail, password } = body as {
       email?: string;
       password?: string;
     };
 
     // Validate
-    if (!email || !password) {
+    if (!rawEmail || !password) {
       return NextResponse.json(
         { error: 'Email y contraseña son requeridos' },
         { status: 400 }
       );
     }
+
+    const email = normalizeEmail(rawEmail);
 
     // Find user
     const user = await prisma.user.findUnique({
@@ -46,18 +58,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Generate token
     const token = generateToken({ userId: user.id, email: user.email });
 
-    return NextResponse.json({
+    const res = NextResponse.json({
       user: {
         id: user.id,
         email: user.email,
         fullName: user.fullName,
         avatarState: user.avatarState,
       },
-      token,
     });
+    setAuthCookie(res, token);
+    return res;
   } catch (error) {
     console.error('[login] Error:', error);
     return NextResponse.json(

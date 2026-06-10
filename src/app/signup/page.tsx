@@ -35,15 +35,13 @@ export default function SignupPage() {
         return;
       }
 
-      login(data.user, data.token);
+      // El servidor setea la cookie de sesión httpOnly en la respuesta
+      login(data.user);
 
       // Store areas from registration
       if (data.areas) {
         setAreas(data.areas);
       }
-
-      // Set cookie for middleware
-      document.cookie = `evostate-token=${data.token}; path=/; max-age=${7 * 24 * 60 * 60}; SameSite=Lax`;
 
       router.push('/');
     } catch {
@@ -106,7 +104,7 @@ export default function SignupPage() {
 
           <div className="space-y-2">
             <label className="block text-sm text-muted" htmlFor="password">
-              Contraseña (mín. 6 caracteres)
+              Contraseña (mín. 8 caracteres)
             </label>
             <input
               id="password"
@@ -114,7 +112,7 @@ export default function SignupPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              minLength={6}
+              minLength={8}
               className="w-full bg-tertiary/50 border border-border/30 rounded-lg px-4 py-3 text-foreground placeholder:text-muted/50 focus:outline-none focus:ring-2 focus:ring-accent/50"
               placeholder="••••••••"
             />

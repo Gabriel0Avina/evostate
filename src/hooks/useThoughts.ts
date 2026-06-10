@@ -30,12 +30,12 @@ interface UpdateThoughtInput {
 }
 
 export function useThoughts(areaId?: string) {
-  const { user, token } = useAuthStore();
+  // La sesión viaja en una cookie httpOnly; no se necesita header de auth
+  const { user } = useAuthStore();
   const queryClient = useQueryClient();
 
   const headers = (): HeadersInit => ({
     'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
   });
 
   // Fetch thoughts
@@ -47,15 +47,15 @@ export function useThoughts(areaId?: string) {
   } = useQuery<Thought[]>({
     queryKey: ['thoughts', user?.id, areaId],
     queryFn: async () => {
-      if (!user?.id || !token) return [];
-      const params = new URLSearchParams({ userId: user.id });
+      if (!user?.id) return [];
+      const params = new URLSearchParams();
       if (areaId) params.append('areaId', areaId);
-      const res = await fetch(`/api/thoughts?${params}`, { headers: headers() });
+      const res = await fetch(`/api/thoughts?${params}`);
       if (!res.ok) return [];
       const data = await res.json();
       return (data.thoughts ?? data.data ?? []) as Thought[];
     },
-    enabled: !!user?.id && !!token,
+    enabled: !!user?.id,
     staleTime: 1000 * 60 * 2,
   });
 

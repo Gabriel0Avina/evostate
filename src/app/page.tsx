@@ -17,7 +17,6 @@ const EvoStateCanvas = dynamic(() => import('@/components/3d/EvoStateCanvas'), {
 });
 const Breadcrumbs = dynamic(() => import('@/components/ui/Breadcrumbs'), { ssr: false });
 import { useAuthStore } from '@/stores/useAuthStore';
-import { useRouter } from 'next/navigation';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -29,32 +28,27 @@ type MobileTab = 'avatar' | 'chat';
 
 function Dashboard() {
   const [activeTab, setActiveTab] = useState<MobileTab>('chat');
-  const { user, isAuthenticated, logout } = useAuthStore();
-  const router = useRouter();
-  const [hydrated, setHydrated] = useState(false);
+  const { user, isAuthenticated, logout, hasHydrated } = useAuthStore();
 
   useEffect(() => {
-    // Give Zustand one tick to rehydrate from localStorage
-    const timer = setTimeout(() => {
-      setHydrated(true);
-    }, 50);
-    return () => clearTimeout(timer);
-  }, []);
-
-  useEffect(() => {
-    if (hydrated && !isAuthenticated) {
+    if (hasHydrated && !isAuthenticated) {
       // Force hard redirect to avoid stale router state
       window.location.href = '/login';
     }
-  }, [hydrated, isAuthenticated]);
+  }, [hasHydrated, isAuthenticated]);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    // La cookie es httpOnly: solo el servidor puede borrarla
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Aun si falla, limpiamos el estado local
+    }
     logout();
-    document.cookie = 'evostate-token=; path=/; max-age=0';
     window.location.href = '/login';
   };
 
-  if (!hydrated || !isAuthenticated) {
+  if (!hasHydrated || !isAuthenticated) {
     return (
       <div className="h-screen w-screen bg-primary flex items-center justify-center">
         <div className="flex flex-col items-center gap-3">
