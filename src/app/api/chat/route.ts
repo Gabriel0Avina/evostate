@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma/client';
 import { getAuthFromRequest } from '@/lib/auth';
+import { rateLimit } from '@/lib/rate-limit';
 import { streamChatResponse } from '@/services/ai/chat';
 import { classifyThought } from '@/services/ai/classifier';
 import { analyzeSentiment } from '@/services/ai/sentiment';
@@ -11,7 +12,12 @@ import type { AvatarState } from '@/lib/constants';
 const META_MARKER = '\n\n<<<META>>>';
 const ERROR_MARKER = '\n\n<<<ERROR>>>';
 
-// GET: Load chat history
+// Cada mensaje dispara 3 llamadas a Gemini (chat + clasificación + sentimiento):
+// limitar longitud y frecuencia protege la cuota de la API.
+const MAX_MESSAGE_LENGTH = 4000;
+const CHAT_RATE_LIMIT = { maxAttempts: 10, windowMs: 60 * 1000 };
+
+// GET: Load chat history (los 100 más recientes, en orden cronológico)
 export async function GET(req: NextRequest) {
   try {
     const auth = getAuthFromRequest(req);
@@ -19,9 +25,9 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
     }
 
-    const messages = await prisma.chatMessage.findMany({
+    const recentMessages = await prisma.chatMessage.findMany({
       where: { userId: auth.userId },
-      orderBy: { createdAt: 'asc' },
+      orderBy: { createdAt: 'desc' },
       take: 100,
       select: {
         id: true,
@@ -29,8 +35,32 @@ export async function GET(req: NextRequest) {
         content: true,
         thoughtId: true,
         createdAt: true,
+        thought: {
+          select: {
+            sentiment: true,
+            sentimentScore: true,
+            classificationConfidence: true,
+            area: { select: { name: true } },
+          },
+        },
       },
     });
+
+    const messages = recentMessages.reverse().map((m) => ({
+      id: m.id,
+      role: m.role,
+      content: m.content,
+      thoughtId: m.thoughtId,
+      createdAt: m.createdAt,
+      classification:
+        m.thought?.area && m.thought.classificationConfidence != null
+          ? { area: m.thought.area.name, confidence: m.thought.classificationConfidence }
+          : undefined,
+      sentiment:
+        m.thought?.sentiment != null
+          ? { label: m.thought.sentiment, score: m.thought.sentimentScore ?? 0 }
+          : undefined,
+    }));
 
     return NextResponse.json({ messages });
   } catch (error) {
@@ -47,11 +77,25 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
     }
 
+    const limit = rateLimit(`chat:${auth.userId}`, CHAT_RATE_LIMIT.maxAttempts, CHAT_RATE_LIMIT.windowMs);
+    if (!limit.allowed) {
+      return NextResponse.json(
+        { error: 'Estás escribiendo muy rápido. Espera un momento.' },
+        { status: 429, headers: { 'Retry-After': String(limit.retryAfterSeconds) } }
+      );
+    }
+
     const body = await req.json();
     const { message } = body as { message?: string };
 
     if (!message?.trim()) {
       return NextResponse.json({ error: 'Mensaje es requerido' }, { status: 400 });
+    }
+    if (message.length > MAX_MESSAGE_LENGTH) {
+      return NextResponse.json(
+        { error: `El mensaje no puede superar ${MAX_MESSAGE_LENGTH} caracteres` },
+        { status: 400 }
+      );
     }
 
     const userMessage = message.trim();
@@ -96,6 +140,12 @@ export async function POST(req: NextRequest) {
           select: { enableFollowUpQuestions: true },
         }),
       ]);
+
+    // Persist the user's message BEFORE calling the AI: if the stream
+    // fails or the user closes the tab, their thought is not lost.
+    const userChatMessage = await prisma.chatMessage.create({
+      data: { userId, role: 'user', content: userMessage },
+    });
 
     const chatAreas: ChatArea[] = userAreas.map((a) => ({ id: a.id, name: a.name, icon: a.icon }));
     const chatSubAreas: ChatSubArea[] = userSubAreas.map((s) => ({ id: s.id, name: s.name, areaId: s.areaId }));
@@ -144,52 +194,55 @@ export async function POST(req: NextRequest) {
           // Await classification + sentiment (likely already done)
           const [classification, sentimentResult] = await Promise.all([classifyPromise, sentimentPromise]);
 
-          // Save thought
-          const thought = await prisma.thought.create({
-            data: {
-              userId,
-              content: userMessage,
-              areaId: classification.areaId || null,
-              subAreaId: classification.subAreaId || null,
-              sentiment: sentimentResult.sentiment,
-              sentimentScore: sentimentResult.score,
-              classificationConfidence: classification.confidence,
-            },
-          });
-
-          // Save chat messages
-          await prisma.chatMessage.createMany({
-            data: [
-              { userId, role: 'user', content: userMessage, thoughtId: thought.id },
-              { userId, role: 'assistant', content: cleaned, thoughtId: thought.id },
-            ],
-          });
-
-          // Update user
-          await prisma.user.update({
-            where: { id: userId },
-            data: { avatarState: sentimentResult.avatarState as AvatarState, lastSeenAt: new Date() },
-          });
-
-          // Update AreaHealth (with weeklyThoughts fix)
-          if (classification.areaId) {
-            await prisma.areaHealth.upsert({
-              where: { userId_areaId: { userId, areaId: classification.areaId } },
-              update: {
-                totalThoughts: { increment: 1 },
-                weeklyThoughts: { increment: 1 },
-                lastActivityAt: new Date(),
-              },
-              create: {
+          // Persist thought + assistant message + user state atomically
+          const thought = await prisma.$transaction(async (tx) => {
+            const created = await tx.thought.create({
+              data: {
                 userId,
-                areaId: classification.areaId,
-                healthScore: 50,
-                totalThoughts: 1,
-                weeklyThoughts: 1,
-                lastActivityAt: new Date(),
+                content: userMessage,
+                areaId: classification.areaId || null,
+                subAreaId: classification.subAreaId || null,
+                sentiment: sentimentResult.sentiment,
+                sentimentScore: sentimentResult.score,
+                classificationConfidence: classification.confidence,
               },
             });
-          }
+
+            await tx.chatMessage.update({
+              where: { id: userChatMessage.id },
+              data: { thoughtId: created.id },
+            });
+
+            await tx.chatMessage.create({
+              data: { userId, role: 'assistant', content: cleaned, thoughtId: created.id },
+            });
+
+            await tx.user.update({
+              where: { id: userId },
+              data: { avatarState: sentimentResult.avatarState as AvatarState, lastSeenAt: new Date() },
+            });
+
+            if (classification.areaId) {
+              await tx.areaHealth.upsert({
+                where: { userId_areaId: { userId, areaId: classification.areaId } },
+                update: {
+                  totalThoughts: { increment: 1 },
+                  weeklyThoughts: { increment: 1 },
+                  lastActivityAt: new Date(),
+                },
+                create: {
+                  userId,
+                  areaId: classification.areaId,
+                  healthScore: 50,
+                  totalThoughts: 1,
+                  weeklyThoughts: 1,
+                  lastActivityAt: new Date(),
+                },
+              });
+            }
+
+            return created;
+          });
 
           // Follow-up
           const classifiedArea = userAreas.find((a) => a.id === classification.areaId);

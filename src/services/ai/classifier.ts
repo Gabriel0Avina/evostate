@@ -120,12 +120,13 @@ Responde ÚNICAMENTE con un JSON válido con esta estructura exacta:
     // Validar que el areaId existe en las áreas del usuario
     const areaExists = userAreas.some((a) => a.id === parsed.areaId);
     if (!areaExists) {
-      // Fallback: asignar la primera área
+      // El modelo retornó un área inválida: dejar sin clasificar en vez
+      // de inventar una clasificación que el usuario vería como real.
       return {
-        areaId: userAreas[0].id,
+        areaId: '',
         subAreaId: null,
-        confidence: 0.3,
-        reasoning: 'Clasificación por defecto: el modelo retornó un área inválida.',
+        confidence: 0,
+        reasoning: 'El modelo retornó un área inválida; el pensamiento queda sin clasificar.',
       };
     }
 
@@ -144,12 +145,12 @@ Responde ÚNICAMENTE con un JSON válido con esta estructura exacta:
   } catch (error) {
     console.error('[classifyThought] Error al clasificar:', error);
 
-    // Fallback: asignar la primera área con baja confianza
+    // Dejar sin clasificar: el usuario puede reclasificar manualmente
     return {
-      areaId: userAreas[0].id,
+      areaId: '',
       subAreaId: null,
-      confidence: 0.1,
-      reasoning: 'Error en la clasificación automática. Se asignó el área por defecto.',
+      confidence: 0,
+      reasoning: 'Error en la clasificación automática; el pensamiento queda sin clasificar.',
     };
   }
 }

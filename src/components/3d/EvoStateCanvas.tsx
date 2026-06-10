@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useRef } from 'react';
+import React, { Suspense } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import Avatar from './Avatar';
@@ -18,12 +18,10 @@ import * as THREE from 'three';
 
 // ─── Orbit Controls Wrapper (disabled during transitions) ───────────
 function NavigableOrbitControls() {
-  const controlsRef = useRef<any>(null);
   const isTransitioning = useNavigationStore((s) => s.isTransitioning);
 
   return (
     <OrbitControls
-      ref={controlsRef}
       enabled={!isTransitioning}
       enablePan={false}
       enableZoom={true}

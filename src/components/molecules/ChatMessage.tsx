@@ -125,7 +125,7 @@ export default function ChatMessage({
                     <button
                       key={area.id}
                       onClick={() => {
-                        onReclassify(thoughtId!, area.id);
+                        if (onReclassify && thoughtId) onReclassify(thoughtId, area.id);
                         setShowPicker(false);
                       }}
                       className="flex items-center gap-2 w-full px-2 py-1.5 text-xs text-foreground hover:bg-accent/10 rounded-lg transition-colors"
@@ -141,7 +141,7 @@ export default function ChatMessage({
                   <div className="border-t border-border/30 mt-1 pt-1">
                     <button
                       onClick={() => {
-                        onReclassify(thoughtId!, null);
+                        if (onReclassify && thoughtId) onReclassify(thoughtId, null);
                         setShowPicker(false);
                       }}
                       className="flex items-center gap-2 w-full px-2 py-1.5 text-xs text-muted hover:bg-accent/10 rounded-lg transition-colors"
@@ -190,7 +190,7 @@ export default function ChatMessage({
                     <button
                       key={area.id}
                       onClick={() => {
-                        onReclassify(thoughtId!, area.id);
+                        if (onReclassify && thoughtId) onReclassify(thoughtId, area.id);
                         setShowPicker(false);
                       }}
                       className="flex items-center gap-2 w-full px-2 py-1.5 text-xs text-foreground hover:bg-accent/10 rounded-lg transition-colors"

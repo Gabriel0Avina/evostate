@@ -11,7 +11,8 @@ export async function GET(req: NextRequest) {
 
     const { searchParams } = new URL(req.url);
     const areaId = searchParams.get('areaId');
-    const limit = parseInt(searchParams.get('limit') || '50', 10);
+    const parsedLimit = parseInt(searchParams.get('limit') || '50', 10);
+    const limit = Math.min(Math.max(Number.isNaN(parsedLimit) ? 50 : parsedLimit, 1), 200);
 
     const where: Record<string, unknown> = { userId: auth.userId, isArchived: false };
     if (areaId) where.areaId = areaId;
@@ -57,6 +58,20 @@ export async function POST(req: NextRequest) {
 
     if (!content) {
       return NextResponse.json({ error: 'Contenido es requerido' }, { status: 400 });
+    }
+
+    // Las áreas referenciadas deben pertenecer al usuario autenticado
+    if (areaId) {
+      const area = await prisma.area.findFirst({ where: { id: areaId, userId: auth.userId } });
+      if (!area) {
+        return NextResponse.json({ error: 'Área no encontrada' }, { status: 404 });
+      }
+    }
+    if (subAreaId) {
+      const subArea = await prisma.subArea.findFirst({ where: { id: subAreaId, userId: auth.userId } });
+      if (!subArea) {
+        return NextResponse.json({ error: 'Sub-área no encontrada' }, { status: 404 });
+      }
     }
 
     const thought = await prisma.thought.create({
@@ -107,6 +122,20 @@ export async function PUT(req: NextRequest) {
     const existing = await prisma.thought.findFirst({ where: { id, userId: auth.userId } });
     if (!existing) {
       return NextResponse.json({ error: 'Pensamiento no encontrado' }, { status: 404 });
+    }
+
+    // Las áreas referenciadas deben pertenecer al usuario autenticado
+    if (areaId) {
+      const area = await prisma.area.findFirst({ where: { id: areaId, userId: auth.userId } });
+      if (!area) {
+        return NextResponse.json({ error: 'Área no encontrada' }, { status: 404 });
+      }
+    }
+    if (subAreaId) {
+      const subArea = await prisma.subArea.findFirst({ where: { id: subAreaId, userId: auth.userId } });
+      if (!subArea) {
+        return NextResponse.json({ error: 'Sub-área no encontrada' }, { status: 404 });
+      }
     }
 
     const { isManuallyClassified } = body as { isManuallyClassified?: boolean };
