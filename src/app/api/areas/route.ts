@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma/client';
 import { getAuthFromRequest } from '@/lib/auth';
 
+// El valle tiene espacio para 8 jardines: mantiene el anillo legible
+const MAX_AREAS = 8;
+
 export async function GET(req: NextRequest) {
   try {
     const auth = getAuthFromRequest(req);
@@ -49,8 +52,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Nombre es requerido' }, { status: 400 });
     }
 
-    // Count existing areas for sort order
+    // Count existing areas for sort order + límite del valle
     const count = await prisma.area.count({ where: { userId: auth.userId } });
+    if (count >= MAX_AREAS) {
+      return NextResponse.json(
+        { error: `Tu valle está completo: máximo ${MAX_AREAS} jardines. Archiva uno para plantar otro.` },
+        { status: 400 }
+      );
+    }
 
     const area = await prisma.area.create({
       data: {

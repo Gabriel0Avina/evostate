@@ -2,6 +2,8 @@
 
 import { useEffect, useCallback } from 'react';
 import { useNavigationStore } from '@/stores/useNavigationStore';
+import { usePilotStore } from '@/stores/usePilotStore';
+import { useGardenJournalStore } from '@/stores/useGardenJournalStore';
 
 /**
  * Hook that encapsulates navigation logic with keyboard support.
@@ -28,6 +30,16 @@ export function useNavigation() {
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
+        // Prioridad 1: cerrar el diario del jardín si está abierto
+        if (useGardenJournalStore.getState().isOpen) {
+          useGardenJournalStore.getState().close();
+          return;
+        }
+        // Prioridad 2: el modo piloto — ESC suelta a Evo
+        if (usePilotStore.getState().isPiloting) {
+          usePilotStore.getState().exitPilot();
+          return;
+        }
         if (isTransitioning) {
           cancelTransition();
         } else if (view !== 'overview') {

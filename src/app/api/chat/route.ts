@@ -3,7 +3,7 @@ import prisma from '@/lib/prisma/client';
 import { getAuthFromRequest } from '@/lib/auth';
 import { rateLimit } from '@/lib/rate-limit';
 import { streamChatResponse } from '@/services/ai/chat';
-import { classifyThought } from '@/services/ai/classifier';
+import { classifyThought, type ClassificationResult } from '@/services/ai/classifier';
 import { analyzeSentiment } from '@/services/ai/sentiment';
 import { generateFollowUpQuestion } from '@/services/proactive/messages';
 import type { ChatContext, ChatHistoryMessage, RecentThought, ChatArea, ChatSubArea, UserInfo } from '@/services/ai/chat';
@@ -37,6 +37,7 @@ export async function GET(req: NextRequest) {
         createdAt: true,
         thought: {
           select: {
+            areaId: true,
             sentiment: true,
             sentimentScore: true,
             classificationConfidence: true,
@@ -51,6 +52,7 @@ export async function GET(req: NextRequest) {
       role: m.role,
       content: m.content,
       thoughtId: m.thoughtId,
+      areaId: m.thought?.areaId ?? null,
       createdAt: m.createdAt,
       classification:
         m.thought?.area && m.thought.classificationConfidence != null
@@ -86,7 +88,9 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { message } = body as { message?: string };
+    // forcedAreaId: el usuario escribió DESDE un jardín del valle → el
+    // pensamiento se clasifica directo en esa área (sin llamar al clasificador)
+    const { message, forcedAreaId } = body as { message?: string; forcedAreaId?: string };
 
     if (!message?.trim()) {
       return NextResponse.json({ error: 'Mensaje es requerido' }, { status: 400 });
@@ -114,12 +118,18 @@ export async function POST(req: NextRequest) {
           select: { id: true, name: true, areaId: true },
         }),
         prisma.chatMessage.findMany({
-          where: { userId },
+          // Modo jardín: solo el historial de ESA área (mensajes ligados
+          // a pensamientos del área) — la conversación general no se mezcla
+          where: forcedAreaId
+            ? { userId, thought: { areaId: forcedAreaId } }
+            : { userId },
           orderBy: { createdAt: 'desc' },
           take: 10,
           select: { role: true, content: true },
         }),
         prisma.thought.findMany({
+          // Siempre globales: Evo conserva el contexto general del usuario
+          // aunque la CONVERSACIÓN esté separada por área
           where: { userId, isArchived: false },
           orderBy: { createdAt: 'desc' },
           take: 5,
@@ -166,14 +176,38 @@ export async function POST(req: NextRequest) {
       createdAt: userData?.createdAt ?? new Date(),
     };
 
-    const context: ChatContext = { areas: chatAreas, subAreas: chatSubAreas, recentHistory, recentThoughts, userInfo };
+    // Si el mensaje viene de un jardín específico, el área ya está decidida
+    // y la respuesta de Evo se enfoca exclusivamente en ella.
+    const forcedArea = forcedAreaId ? userAreas.find((a) => a.id === forcedAreaId) : undefined;
 
-    // Start classification + sentiment in parallel with streaming
-    const classifyPromise = classifyThought(
-      userMessage,
-      userAreas.map((a) => ({ id: a.id, name: a.name, description: a.description })),
-      userSubAreas.map((s) => ({ id: s.id, areaId: s.areaId, name: s.name }))
-    );
+    const context: ChatContext = {
+      areas: chatAreas,
+      subAreas: chatSubAreas,
+      recentHistory,
+      recentThoughts,
+      userInfo,
+      ...(forcedArea
+        ? {
+            focusArea: {
+              name: forcedArea.name,
+              icon: forcedArea.icon,
+              description: forcedArea.description,
+            },
+          }
+        : {}),
+    };
+    const classifyPromise: Promise<ClassificationResult> = forcedArea
+      ? Promise.resolve({
+          areaId: forcedArea.id,
+          subAreaId: null,
+          confidence: 1,
+          reasoning: 'Escrito directamente en el jardín del área',
+        })
+      : classifyThought(
+          userMessage,
+          userAreas.map((a) => ({ id: a.id, name: a.name, description: a.description })),
+          userSubAreas.map((s) => ({ id: s.id, areaId: s.areaId, name: s.name }))
+        );
     const sentimentPromise = analyzeSentiment(userMessage);
 
     const encoder = new TextEncoder();
@@ -205,6 +239,7 @@ export async function POST(req: NextRequest) {
                 sentiment: sentimentResult.sentiment,
                 sentimentScore: sentimentResult.score,
                 classificationConfidence: classification.confidence,
+                isManuallyClassified: Boolean(forcedArea),
               },
             });
 

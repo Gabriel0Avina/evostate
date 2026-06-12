@@ -7,7 +7,8 @@ import * as THREE from 'three';
 import type { AvatarState } from '@/lib/constants';
 import { AVATAR_STATES } from '@/lib/constants';
 import { useAvatarStore, type AvatarExpression } from '@/stores/useAvatarStore';
-import { useNavigationStore } from '@/stores/useNavigationStore';
+import { usePilotStore, pilotRuntime } from '@/stores/usePilotStore';
+import { VALLEY_ENABLED, terrainHeight } from './valley/terrain';
 import AvatarSpeechBubble from './AvatarSpeechBubble';
 
 // ─── helpers ────────────────────────────────────────────────────────
@@ -209,7 +210,11 @@ const Avatar = React.memo(function Avatar({ state, isUserTyping = false, justRec
   // Store state
   const expression = useAvatarStore((s) => s.expression);
   const avatarContext = useAvatarStore((s) => s.context);
-  const isFlying = useAvatarStore((s) => s.isFlying);
+  const isFlyingStore = useAvatarStore((s) => s.isFlying);
+  const isPiloting = usePilotStore((s) => s.isPiloting);
+  const pilotMode = usePilotStore((s) => s.mode);
+  // Pilotar volando activa estela, brillo y nado; caminando no
+  const isFlying = isFlyingStore || (isPiloting && pilotMode === 'fly');
   const isHovered = useAvatarStore((s) => s.isHovered);
   const setHovered = useAvatarStore((s) => s.setHovered);
   const recordInteraction = useAvatarStore((s) => s.recordInteraction);
@@ -237,9 +242,8 @@ const Avatar = React.memo(function Avatar({ state, isUserTyping = false, justRec
   const currentWorldPos = useRef(new THREE.Vector3());
   const initialized = useRef(false);
 
-  // Trail tracking
-  const lastTrailPos = useRef(new THREE.Vector3());
-  const trailTimer = useRef(0);
+  // Blob shadow (solo en el valle)
+  const shadowRef = useRef<THREE.Mesh>(null!);
 
   // Use expression for face config (fallback to state-based)
   const activeExpression: AvatarExpression = expression || STATE_TO_EXPRESSION[state] || 'neutral';
@@ -292,6 +296,8 @@ const Avatar = React.memo(function Avatar({ state, isUserTyping = false, justRec
     isWaving: false,
     // hover scale
     hoverScale: 1,
+    // bamboleo al caminar (modo piloto en tierra)
+    walkBobPhase: 0,
   });
 
   // mouse tracking
@@ -391,37 +397,74 @@ const Avatar = React.memo(function Avatar({ state, isUserTyping = false, justRec
     const a = animState.current;
     const lerpSpeed = 4 * dt;
 
-    // ═══ CAMERA-FOLLOWING POSITION ═══
-    const offset = CONTEXT_OFFSETS[avatarContext] || CONTEXT_OFFSETS.overview;
-    // Calculate target position relative to camera
-    const camDir = new THREE.Vector3();
-    camera.getWorldDirection(camDir);
-    const camRight = new THREE.Vector3();
-    camRight.crossVectors(camDir, camera.up).normalize();
-    const camUp = new THREE.Vector3().copy(camera.up);
-
-    targetWorldPos.current.copy(camera.position)
-      .add(camDir.multiplyScalar(offset[2]))
-      .add(camRight.multiplyScalar(offset[0]))
-      .add(camUp.multiplyScalar(offset[1]));
-
-    // Initialize position on first frame
-    if (!initialized.current) {
-      currentWorldPos.current.copy(targetWorldPos.current);
+    // ═══ POSITION ═══
+    if (isPiloting && pilotRuntime.initialized) {
+      // ─── MODO PILOTO: el usuario dirige al avatar ───
+      currentWorldPos.current.copy(pilotRuntime.position);
       initialized.current = true;
-    }
 
-    // Smooth interpolation to target (faster when flying)
-    const posLerp = isFlying ? 3 * dt : 1.8 * dt;
-    currentWorldPos.current.lerp(targetWorldPos.current, posLerp);
+      if (groupRef.current) {
+        groupRef.current.position.copy(currentWorldPos.current);
 
-    if (groupRef.current) {
-      groupRef.current.position.copy(currentWorldPos.current);
-      // Face toward camera direction
-      const lookTarget = new THREE.Vector3().copy(currentWorldPos.current).add(
-        new THREE.Vector3().copy(camera.position).sub(currentWorldPos.current).normalize()
-      );
-      groupRef.current.lookAt(lookTarget);
+        // Bamboleo de pasos al caminar
+        if (pilotMode === 'walk') {
+          const hSpeed = Math.hypot(pilotRuntime.velocity.x, pilotRuntime.velocity.z);
+          a.walkBobPhase += dt * (4 + hSpeed * 2.2);
+          groupRef.current.position.y +=
+            Math.abs(Math.sin(a.walkBobPhase)) * Math.min(0.09, hSpeed * 0.03);
+        }
+
+        // Mirar hacia la dirección de movimiento
+        const fwd = new THREE.Vector3(
+          Math.sin(pilotRuntime.heading),
+          0,
+          Math.cos(pilotRuntime.heading)
+        );
+        const lookTarget = new THREE.Vector3().copy(currentWorldPos.current).add(fwd);
+        groupRef.current.lookAt(lookTarget);
+        // Inclinación lateral al girar (banking)
+        groupRef.current.rotation.z += pilotRuntime.bank;
+      }
+    } else {
+      // ─── MODO COMPAÑERO: sigue a la cámara ───
+      const offset = CONTEXT_OFFSETS[avatarContext] || CONTEXT_OFFSETS.overview;
+      // Calculate target position relative to camera
+      const camDir = new THREE.Vector3();
+      camera.getWorldDirection(camDir);
+      const camRight = new THREE.Vector3();
+      camRight.crossVectors(camDir, camera.up).normalize();
+      const camUp = new THREE.Vector3().copy(camera.up);
+
+      targetWorldPos.current.copy(camera.position)
+        .add(camDir.multiplyScalar(offset[2]))
+        .add(camRight.multiplyScalar(offset[0]))
+        .add(camUp.multiplyScalar(offset[1]));
+
+      // Initialize position on first frame
+      if (!initialized.current) {
+        currentWorldPos.current.copy(targetWorldPos.current);
+        initialized.current = true;
+      }
+
+      // Smooth interpolation to target (faster when flying)
+      const posLerp = isFlying ? 3 * dt : 1.8 * dt;
+      currentWorldPos.current.lerp(targetWorldPos.current, posLerp);
+
+      // En el valle, Evo no se hunde en el terreno
+      if (VALLEY_ENABLED) {
+        const minY =
+          terrainHeight(currentWorldPos.current.x, currentWorldPos.current.z) + 0.75;
+        if (currentWorldPos.current.y < minY) currentWorldPos.current.y = minY;
+      }
+
+      if (groupRef.current) {
+        groupRef.current.position.copy(currentWorldPos.current);
+        // Face toward camera direction
+        const lookTarget = new THREE.Vector3().copy(currentWorldPos.current).add(
+          new THREE.Vector3().copy(camera.position).sub(currentWorldPos.current).normalize()
+        );
+        groupRef.current.lookAt(lookTarget);
+      }
     }
 
     // ═══ BREATHING ═══
@@ -496,8 +539,9 @@ const Avatar = React.memo(function Avatar({ state, isUserTyping = false, justRec
       if (groupRef.current) {
         groupRef.current.position.x += swimX * dt;
         groupRef.current.position.y += swimY * dt;
-        // Slight tilt during flight
-        groupRef.current.rotation.z = Math.sin(a.swimPhase * 0.5) * 0.1;
+        // Slight tilt during flight (+ banking del modo piloto)
+        groupRef.current.rotation.z =
+          Math.sin(a.swimPhase * 0.5) * 0.1 + (isPiloting ? pilotRuntime.bank : 0);
       }
     }
 
@@ -578,6 +622,18 @@ const Avatar = React.memo(function Avatar({ state, isUserTyping = false, justRec
       }
     }
 
+    // ═══ BLOB SHADOW (valle) ═══
+    if (VALLEY_ENABLED && shadowRef.current && groupRef.current) {
+      const gx = groupRef.current.position.x;
+      const gz = groupRef.current.position.z;
+      const groundY = terrainHeight(gx, gz);
+      const heightAbove = Math.max(0, groupRef.current.position.y - groundY);
+      shadowRef.current.position.set(gx, groundY + 0.06, gz);
+      const shadowMat = shadowRef.current.material as THREE.MeshBasicMaterial;
+      shadowMat.opacity = Math.max(0.04, 0.3 - heightAbove * 0.022);
+      shadowRef.current.scale.setScalar(1 + heightAbove * 0.05);
+    }
+
     // ═══ MICRO-EXPRESSIONS ═══
     a.microTimer -= dt;
     if (a.microTimer <= 0 && !a.microActive) {
@@ -606,6 +662,13 @@ const Avatar = React.memo(function Avatar({ state, isUserTyping = false, justRec
   const armGeo = useMemo(() => new THREE.CapsuleGeometry(0.06, 0.25, 4, 8), []);
 
   return (
+    <>
+      {VALLEY_ENABLED && (
+        <mesh ref={shadowRef} rotation={[-Math.PI / 2, 0, 0]}>
+          <circleGeometry args={[0.8, 20]} />
+          <meshBasicMaterial color="#1a2410" transparent opacity={0.25} depthWrite={false} />
+        </mesh>
+      )}
     <group ref={groupRef}>
       {/* ─── Interactive hitbox ─── */}
       <mesh
@@ -724,6 +787,7 @@ const Avatar = React.memo(function Avatar({ state, isUserTyping = false, justRec
       {/* ─── Trail particles (rendered at world level) ─── */}
       <AvatarTrail isFlying={isFlying} color={CONTEXT_AURA_COLORS[avatarContext] || '#60a5fa'} />
     </group>
+    </>
   );
 });
 

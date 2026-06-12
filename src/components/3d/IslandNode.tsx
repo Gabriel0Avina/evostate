@@ -6,6 +6,7 @@ import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import ThoughtCloud from './ThoughtCloud';
 import type { ThoughtData } from './ThoughtCrystal';
+import { useNavigationStore } from '@/stores/useNavigationStore';
 
 // ─── Types ───────────────────────────────────────────────────────────
 export interface IslandArea {
@@ -26,7 +27,7 @@ interface IslandNodeProps {
   onClick?: (area: IslandArea, worldPosition?: [number, number, number]) => void;
   /** Thoughts to render as crystals around this island */
   thoughts?: ThoughtData[];
-  onSelectThought?: (thought: ThoughtData) => void;
+  onSelectThought?: (thought: ThoughtData, worldPosition?: [number, number, number]) => void;
 }
 
 // ─── Island Type Detection ───────────────────────────────────────────
@@ -417,6 +418,15 @@ export default function IslandNode({
   const groupRef = useRef<THREE.Group>(null!);
   const [hovered, setHovered] = useState(false);
 
+  // Las órbitas se pausan fuera del overview: si la isla siguiera
+  // moviéndose, la cámara (que vuela a la posición capturada al hacer
+  // click) llegaría a un punto vacío.
+  const view = useNavigationStore((s) => s.view);
+  const isTransitioning = useNavigationStore((s) => s.isTransitioning);
+  const orbitPaused = isTransitioning || view !== 'overview';
+  // Tiempo orbital acumulado (solo avanza cuando la órbita está activa)
+  const orbitTime = useRef(0);
+
   const islandType = useMemo(() => getIslandType(area.name, area.icon), [area.name, area.icon]);
   const thoughtCount = area.thoughtCount ?? 0;
   const healthScore = area.healthScore ?? 50;
@@ -473,9 +483,12 @@ export default function IslandNode({
   // We expose the ref through a callback to parent if needed
 
   // ─── Animation loop ─────────────────────────────────────────────
-  useFrame(({ clock }) => {
+  useFrame((_, delta) => {
     if (!groupRef.current) return;
-    const t = clock.getElapsedTime();
+
+    // El tiempo orbital solo avanza en overview sin transición activa
+    if (!orbitPaused) orbitTime.current += delta;
+    const t = orbitTime.current;
 
     // Orbit around center
     const angle = baseAngle + t * orbitSpeed;

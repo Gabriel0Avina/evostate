@@ -157,7 +157,7 @@ const ShootingStars = React.memo(function ShootingStars() {
     end: new THREE.Vector3(),
   });
 
-  useFrame(({ clock }, delta) => {
+  useFrame((_, delta) => {
     const d = dataRef.current;
     if (!d.active) {
       d.timer -= delta;

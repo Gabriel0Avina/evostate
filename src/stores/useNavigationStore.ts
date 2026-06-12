@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { VALLEY_ENABLED, VALLEY_OVERVIEW } from '@/components/3d/valley/terrain';
 
 // ─── Types ───────────────────────────────────────────────────────────
 export type NavigationView = 'overview' | 'area' | 'thought';
@@ -11,7 +12,9 @@ export interface CameraTarget {
 export interface NavigationHistoryEntry {
   view: NavigationView;
   areaId: string | null;
+  areaName: string | null;
   thoughtId: string | null;
+  thoughtPreview: string | null;
   cameraTarget: CameraTarget;
 }
 
@@ -40,10 +43,12 @@ interface NavigationState {
 }
 
 // ─── Default camera positions ────────────────────────────────────────
-const OVERVIEW_CAMERA: CameraTarget = {
-  position: [0, 15, 25],
-  lookAt: [0, 0, 0],
-};
+const OVERVIEW_CAMERA: CameraTarget = VALLEY_ENABLED
+  ? VALLEY_OVERVIEW
+  : {
+      position: [0, 15, 25],
+      lookAt: [0, 0, 0],
+    };
 
 function areaCameraTarget(islandPos: [number, number, number]): CameraTarget {
   return {
@@ -78,7 +83,9 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
     const entry: NavigationHistoryEntry = {
       view: state.view,
       areaId: state.selectedAreaId,
+      areaName: state.selectedAreaName,
       thoughtId: state.selectedThoughtId,
+      thoughtPreview: state.selectedThoughtPreview,
       cameraTarget: state.cameraTarget,
     };
     set({
@@ -100,7 +107,9 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
     const entry: NavigationHistoryEntry = {
       view: state.view,
       areaId: state.selectedAreaId,
+      areaName: state.selectedAreaName,
       thoughtId: state.selectedThoughtId,
+      thoughtPreview: state.selectedThoughtPreview,
       cameraTarget: state.cameraTarget,
     };
     set({
@@ -122,7 +131,9 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
     const entry: NavigationHistoryEntry = {
       view: state.view,
       areaId: state.selectedAreaId,
+      areaName: state.selectedAreaName,
       thoughtId: state.selectedThoughtId,
+      thoughtPreview: state.selectedThoughtPreview,
       cameraTarget: state.cameraTarget,
     };
     set({
@@ -165,7 +176,9 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
       history,
       view: prev.view,
       selectedAreaId: prev.areaId,
+      selectedAreaName: prev.areaName,
       selectedThoughtId: prev.thoughtId,
+      selectedThoughtPreview: prev.thoughtPreview,
       isTransitioning: true,
       transitionProgress: 0,
       cameraTarget: prev.cameraTarget,

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useAvatarStore } from '@/stores/useAvatarStore';
@@ -16,6 +16,8 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   thoughtId?: string;
+  /** Área a la que pertenece este mensaje (hilo de conversación) */
+  areaId?: string | null;
   classification?: {
     area: string;
     confidence: number;
@@ -44,11 +46,16 @@ interface StreamMeta {
   followUp?: { question: string; type: string };
 }
 
+export interface SendMessageOptions {
+  /** Siembra el pensamiento directo en esta área (escrito desde su jardín) */
+  forcedAreaId?: string;
+}
+
 interface UseChatReturn {
   messages: ChatMessage[];
   loading: boolean;
   error: string | null;
-  sendMessage: (content: string) => Promise<void>;
+  sendMessage: (content: string, options?: SendMessageOptions) => Promise<void>;
   loadHistory: () => void;
   clearError: () => void;
   isLoadingHistory: boolean;
@@ -76,7 +83,7 @@ export function useChat(): UseChatReturn {
   const abortRef = useRef<AbortController | null>(null);
 
   // Load chat history
-  const { isLoading: isLoadingHistory, refetch: loadHistory } = useQuery({
+  const { isLoading: isLoadingHistory, refetch: loadHistory, data: cachedHistory } = useQuery({
     queryKey: ['chatHistory', user?.id],
     queryFn: async () => {
       if (!user?.id) return [];
@@ -88,6 +95,8 @@ export function useChat(): UseChatReturn {
           id: (m.id as string) || generateId(),
           role: m.role as 'user' | 'assistant',
           content: m.content as string,
+          thoughtId: (m.thoughtId as string) || undefined,
+          areaId: (m.areaId as string | null) ?? null,
           classification: m.classification as ChatMessage['classification'] | undefined,
           sentiment: m.sentiment as ChatMessage['sentiment'] | undefined,
           timestamp: new Date(m.createdAt as string),
@@ -100,8 +109,16 @@ export function useChat(): UseChatReturn {
     staleTime: 1000 * 60 * 5,
   });
 
+  // Al remontar (ej. reabrir el chat flotante) la query devuelve caché sin
+  // re-ejecutar queryFn: sincronizar el estado local desde la caché.
+  useEffect(() => {
+    if (cachedHistory && cachedHistory.length > 0) {
+      setMessages((prev) => (prev.length === 0 ? cachedHistory : prev));
+    }
+  }, [cachedHistory]);
+
   const sendMessage = useCallback(
-    async (content: string) => {
+    async (content: string, options?: SendMessageOptions) => {
       if (!content.trim() || loading) return;
       setError(null);
       setLoading(true);
@@ -110,6 +127,8 @@ export function useChat(): UseChatReturn {
         id: generateId(),
         role: 'user',
         content: content.trim(),
+        // Si se escribe desde un hilo de área, pertenece a ese hilo desde ya
+        areaId: options?.forcedAreaId ?? null,
         timestamp: new Date(),
       };
       const assistantId = generateId();
@@ -121,7 +140,10 @@ export function useChat(): UseChatReturn {
         const res = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: content.trim() }),
+          body: JSON.stringify({
+            message: content.trim(),
+            ...(options?.forcedAreaId ? { forcedAreaId: options.forcedAreaId } : {}),
+          }),
           signal: abortRef.current.signal,
         });
 
@@ -156,6 +178,10 @@ export function useChat(): UseChatReturn {
 
             try {
               const meta = JSON.parse(metaStr) as StreamMeta;
+              const metaAreaId = meta.classification?.areaId ?? options?.forcedAreaId ?? null;
+              const metaClassification = meta.classification
+                ? { area: meta.classification.areaName, confidence: meta.classification.confidence }
+                : undefined;
 
               setMessages((prev) => {
                 const existing = prev.find((m) => m.id === assistantId);
@@ -164,17 +190,23 @@ export function useChat(): UseChatReturn {
                   role: 'assistant',
                   content: text,
                   thoughtId: meta.thoughtId,
-                  classification: meta.classification
-                    ? { area: meta.classification.areaName, confidence: meta.classification.confidence }
-                    : undefined,
+                  areaId: metaAreaId,
+                  classification: metaClassification,
                   sentiment: meta.sentiment
                     ? { label: meta.sentiment.label, score: meta.sentiment.score }
                     : undefined,
                   timestamp: existing?.timestamp ?? new Date(),
                 };
-                return existing
+                const withAssistant = existing
                   ? prev.map((m) => (m.id === assistantId ? updated : m))
                   : [...prev, updated];
+                // El mensaje del usuario también recibe su clasificación
+                // (hilo, etiqueta de área y opción de corregirla)
+                return withAssistant.map((m) =>
+                  m.id === userMsg.id
+                    ? { ...m, thoughtId: meta.thoughtId, areaId: metaAreaId, classification: metaClassification }
+                    : m
+                );
               });
 
               if (meta.sentiment?.avatarState) {
@@ -201,6 +233,8 @@ export function useChat(): UseChatReturn {
               }
 
               queryClient.invalidateQueries({ queryKey: ['thoughts'] });
+              // Sincronizar otras instancias del chat (panel ↔ diario del jardín)
+              queryClient.invalidateQueries({ queryKey: ['chatHistory'] });
             } catch {
               // JSON parse failed — show whatever text we got
             }
@@ -216,7 +250,13 @@ export function useChat(): UseChatReturn {
               assistantAdded = true;
               setMessages((prev) => [
                 ...prev,
-                { id: assistantId, role: 'assistant', content: displayText, timestamp: new Date() },
+                {
+                  id: assistantId,
+                  role: 'assistant',
+                  content: displayText,
+                  areaId: options?.forcedAreaId ?? null,
+                  timestamp: new Date(),
+                },
               ]);
             } else {
               setMessages((prev) =>
@@ -258,6 +298,7 @@ export function useChat(): UseChatReturn {
           m.id === messageId
             ? {
                 ...m,
+                areaId: areaId ?? null,
                 classification: area
                   ? { area: area.name, confidence: 1 }
                   : undefined,

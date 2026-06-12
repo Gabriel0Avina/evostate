@@ -20,8 +20,8 @@ function toIslandArea(area: AreaItem, thoughtCount: number): IslandArea {
   };
 }
 
-// ─── Demo thoughts for empty state ──────────────────────────────────
-const DEMO_THOUGHTS: Record<string, ThoughtData[]> = {
+// ─── Demo thoughts for empty state (compartido con el Valle) ────────
+export const DEMO_THOUGHTS: Record<string, ThoughtData[]> = {
   'demo-ideas': [
     { id: 'dt-1', content: 'Una app que visualiza tus pensamientos como cristales ✨', sentimentScore: 0.7, sentiment: 'positive', createdAt: new Date(Date.now() - 3600000).toISOString() },
     { id: 'dt-2', content: 'Explorar el concepto de jardines digitales para la mente', sentimentScore: 0.4, sentiment: 'positive', createdAt: new Date(Date.now() - 7200000).toISOString() },
@@ -43,8 +43,8 @@ const DEMO_THOUGHTS: Record<string, ThoughtData[]> = {
   ],
 };
 
-// ─── Default demo islands for empty state ───────────────────────────
-const DEMO_ISLANDS: IslandArea[] = [
+// ─── Default demo islands for empty state (compartido con el Valle) ─
+export const DEMO_ISLANDS: IslandArea[] = [
   { id: 'demo-ideas', name: 'Ideas', icon: '💡', color: '#a78bfa', thoughtCount: 3, healthScore: 75 },
   { id: 'demo-proyectos', name: 'Proyectos', icon: '🚀', color: '#34d399', thoughtCount: 2, healthScore: 60 },
   { id: 'demo-relaciones', name: 'Relaciones', icon: '❤️', color: '#fb7185', thoughtCount: 4, healthScore: 85 },
@@ -61,7 +61,7 @@ interface IslandWithCrystalsProps {
   orbitRadius: number;
   thoughts: ThoughtData[];
   onIslandClick: (island: IslandArea, worldPosition?: [number, number, number]) => void;
-  onSelectThought?: (thought: ThoughtData) => void;
+  onSelectThought?: (thought: ThoughtData, worldPosition?: [number, number, number]) => void;
 }
 
 function IslandWithCrystals({
@@ -125,18 +125,14 @@ const IslandField = React.memo(function IslandField() {
       // Navigate with cinematic camera transition
       const pos: [number, number, number] = worldPosition || [0, 0, 0];
       navigateToArea(island.id, island.name, pos);
-      console.log('[IslandField] Navigating to area:', island.name, 'at', pos);
     },
     [selectArea, navigateToArea, isTransitioning],
   );
 
-  const handleSelectThought = useCallback((thought: ThoughtData) => {
+  const handleSelectThought = useCallback((thought: ThoughtData, worldPosition?: [number, number, number]) => {
     if (isTransitioning) return;
     const preview = thought.content.length > 30 ? thought.content.slice(0, 30) + '…' : thought.content;
-    // For thought navigation we use a rough position offset from center
-    // The actual crystal position is dynamic, so we estimate
-    navigateToThought(thought.id, preview, [0, 2, 5]);
-    console.log('[IslandField] Navigating to thought:', thought.content.slice(0, 40));
+    navigateToThought(thought.id, preview, worldPosition || [0, 2, 5]);
   }, [navigateToThought, isTransitioning]);
 
   const orbitR = 8 + (islands.length > 4 ? 2 : 0);

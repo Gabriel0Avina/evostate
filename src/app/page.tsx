@@ -5,6 +5,10 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { MessageSquare, Sparkles, LogOut } from 'lucide-react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ChatInterface from '@/components/organisms/ChatInterface';
+import FloatingChat from '@/components/organisms/FloatingChat';
+import GardenJournal from '@/components/organisms/GardenJournal';
+import MindTools from '@/components/organisms/MindTools';
+import NewGardenModal from '@/components/organisms/NewGardenModal';
 import dynamic from 'next/dynamic';
 
 const EvoStateCanvas = dynamic(() => import('@/components/3d/EvoStateCanvas'), {
@@ -17,6 +21,8 @@ const EvoStateCanvas = dynamic(() => import('@/components/3d/EvoStateCanvas'), {
 });
 const Breadcrumbs = dynamic(() => import('@/components/ui/Breadcrumbs'), { ssr: false });
 import { useAuthStore } from '@/stores/useAuthStore';
+import { useThoughtsSync } from '@/hooks/useThoughtsSync';
+import { useAreasSync } from '@/hooks/useAreasSync';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -29,6 +35,10 @@ type MobileTab = 'avatar' | 'chat';
 function Dashboard() {
   const [activeTab, setActiveTab] = useState<MobileTab>('chat');
   const { user, isAuthenticated, logout, hasHydrated } = useAuthStore();
+
+  // Cargar áreas y pensamientos de la BD al store (el valle vive de esto)
+  useAreasSync();
+  useThoughtsSync();
 
   useEffect(() => {
     if (hasHydrated && !isAuthenticated) {
@@ -80,17 +90,14 @@ function Dashboard() {
       </div>
 
       {/* === DESKTOP LAYOUT === */}
-      <div className="hidden md:flex flex-col flex-1">
-        {/* Avatar / Aura section — 55% */}
-        <div className="h-[55%] w-full relative">
-          <EvoStateCanvas />
-          <Breadcrumbs />
-        </div>
-
-        {/* Chat section — 45% */}
-        <div className="h-[45%] w-full px-4 pb-4">
-          <ChatInterface />
-        </div>
+      {/* Mundo 3D a pantalla completa; el chat flota encima (colapsable) */}
+      <div className="hidden md:block flex-1 relative">
+        <EvoStateCanvas />
+        <Breadcrumbs />
+        <FloatingChat />
+        <GardenJournal />
+        <MindTools />
+        <NewGardenModal />
       </div>
 
       {/* === MOBILE LAYOUT === */}
@@ -124,6 +131,9 @@ function Dashboard() {
               >
                 <EvoStateCanvas />
                 <Breadcrumbs />
+                <GardenJournal />
+                <MindTools />
+                <NewGardenModal />
               </motion.div>
             ) : (
               <motion.div

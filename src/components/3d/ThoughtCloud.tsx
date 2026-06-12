@@ -13,7 +13,7 @@ const ORBIT_RADIUS_MAX = 3.5;
 interface ThoughtCloudProps {
   areaId: string;
   thoughts: ThoughtData[];
-  onSelectThought?: (thought: ThoughtData) => void;
+  onSelectThought?: (thought: ThoughtData, worldPosition?: [number, number, number]) => void;
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -73,8 +73,8 @@ const ThoughtCloud = React.memo(function ThoughtCloud({
   }, [visibleThoughts.length]);
 
   const handleSelect = useCallback(
-    (thought: ThoughtData) => {
-      onSelectThought?.(thought);
+    (thought: ThoughtData, worldPosition?: [number, number, number]) => {
+      onSelectThought?.(thought, worldPosition);
     },
     [onSelectThought],
   );

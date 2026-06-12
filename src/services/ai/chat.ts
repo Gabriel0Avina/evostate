@@ -84,6 +84,13 @@ export interface UserInfo {
   createdAt: Date | string;
 }
 
+/** Área en la que el usuario está escribiendo (modo jardín) */
+export interface FocusArea {
+  name: string;
+  icon: string;
+  description?: string | null;
+}
+
 /** Contexto completo para la generación de respuesta */
 export interface ChatContext {
   areas: ChatArea[];
@@ -91,6 +98,9 @@ export interface ChatContext {
   recentHistory: ChatHistoryMessage[]; // últimos 10 mensajes
   recentThoughts: RecentThought[];     // últimos 5 pensamientos
   userInfo: UserInfo;                   // datos del usuario
+  /** Si está presente: el usuario escribe DENTRO de esta área; el
+   *  historial y pensamientos ya vienen filtrados a ella */
+  focusArea?: FocusArea;
 }
 
 /** Resultado de la generación de respuesta */
@@ -149,7 +159,7 @@ function detectTemporalContext(userInfo: UserInfo): string {
  * Construye el prompt del sistema con la personalidad completa de Evo.
  */
 function buildSystemPrompt(context: ChatContext): string {
-  const { userInfo, areas, subAreas, recentThoughts } = context;
+  const { userInfo, areas, subAreas, recentThoughts, focusArea } = context;
 
   // Nombre del usuario
   const userName = userInfo.fullName
@@ -192,8 +202,26 @@ function buildSystemPrompt(context: ChatContext): string {
           .join('\n')
       : 'Ninguno aún';
 
-  return `Eres Evo, un compañero digital cálido y genuino dentro de EvoState. No eres un asistente genérico ni un terapeuta — eres como un buen amigo que escucha, recuerda y se preocupa de verdad.
+  // Modo jardín: el usuario escribe dentro de un área específica.
+  // La CONVERSACIÓN es un hilo aparte, pero Evo conserva su conocimiento
+  // general del usuario.
+  const focusAreaBlock = focusArea
+    ? `
+═══════════════════════════════════
+⚠️ MODO JARDÍN — ÁREA «${focusArea.icon} ${focusArea.name}»
+═══════════════════════════════════
+El usuario está escribiendo en su espacio dedicado a «${focusArea.name}»${focusArea.description ? ` (${focusArea.description})` : ''}.
 
+REGLAS DE ESTE MODO:
+- El "Historial reciente" de este prompt es SOLO la conversación de esta área: es un hilo aparte. Continúalo con coherencia.
+- Mantén tu respuesta centrada en el pensamiento que acaba de compartir y en «${focusArea.name}».
+- Sí conoces al usuario en general (sus áreas y pensamientos recientes de toda su vida): úsalo para entenderlo mejor, pero NO desvíes la conversación hacia otras áreas ni cites detalles de otros hilos salvo que él lo pida.
+- Reconócelo emocionalmente y, si es natural, cierra con UNA pregunta de seguimiento específica sobre «${focusArea.name}».
+`
+    : '';
+
+  return `Eres Evo, un compañero digital cálido y genuino dentro de EvoState. No eres un asistente genérico ni un terapeuta — eres como un buen amigo que escucha, recuerda y se preocupa de verdad.
+${focusAreaBlock}
 ═══════════════════════════════════
 TU PERSONALIDAD (esto es tu esencia)
 ═══════════════════════════════════

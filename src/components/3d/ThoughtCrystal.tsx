@@ -4,6 +4,7 @@ import React, { useRef, useMemo, useState, useCallback } from 'react';
 import { useFrame, ThreeEvent } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
+import { useNavigationStore } from '@/stores/useNavigationStore';
 
 // ─── Types ───────────────────────────────────────────────────────────
 export interface ThoughtData {
@@ -20,7 +21,7 @@ interface ThoughtCrystalProps {
   total: number;
   orbitRadius?: number;
   /** Center of the parent island (world-space offset applied by parent) */
-  onSelect?: (thought: ThoughtData) => void;
+  onSelect?: (thought: ThoughtData, worldPosition?: [number, number, number]) => void;
 }
 
 // ─── Sentiment → Color mapping ───────────────────────────────────────
@@ -156,6 +157,13 @@ export default function ThoughtCrystal({
   const crystalRef = useRef<THREE.Mesh>(null!);
   const [hovered, setHovered] = useState(false);
 
+  // La órbita del cristal se pausa al verlo de cerca o durante el vuelo
+  // de cámara, para que no se escape del encuadre.
+  const view = useNavigationStore((s) => s.view);
+  const isTransitioning = useNavigationStore((s) => s.isTransitioning);
+  const orbitPaused = isTransitioning || view === 'thought';
+  const orbitTime = useRef(0);
+
   // ─── Derived values ─────────────────────────────────────────────
   const color = useMemo(
     () => getSentimentColor(thought.sentimentScore),
@@ -196,15 +204,28 @@ export default function ThoughtCrystal({
   const handleClick = useCallback(
     (e: ThreeEvent<MouseEvent>) => {
       e.stopPropagation();
-      onSelect?.(thought);
+      // Reportar la posición real del cristal en el mundo para que la
+      // cámara vuele exactamente hasta él
+      if (groupRef.current) {
+        const worldPos = new THREE.Vector3();
+        groupRef.current.getWorldPosition(worldPos);
+        onSelect?.(thought, [worldPos.x, worldPos.y, worldPos.z]);
+      } else {
+        onSelect?.(thought);
+      }
     },
     [onSelect, thought],
   );
 
   // ─── Animation loop ─────────────────────────────────────────────
-  useFrame(({ clock }) => {
+  useFrame(({ clock }, delta) => {
     if (!groupRef.current || !crystalRef.current) return;
-    const t = clock.getElapsedTime();
+
+    // La posición usa tiempo acumulado (pausable); la rotación y el
+    // pulso usan el reloj global (animan en sitio sin mover el cristal)
+    if (!orbitPaused) orbitTime.current += delta;
+    const t = orbitTime.current;
+    const clockT = clock.getElapsedTime();
 
     // Orbit position around parent island center (0,0,0 in local space)
     const angle = baseAngle + t * orbitSpeed;
@@ -215,11 +236,11 @@ export default function ThoughtCrystal({
     groupRef.current.position.set(x, y, z);
 
     // Crystal rotation (multi-axis)
-    crystalRef.current.rotation.y = t * 0.4 + phase;
-    crystalRef.current.rotation.x = Math.sin(t * 0.3 + phase) * 0.2;
+    crystalRef.current.rotation.y = clockT * 0.4 + phase;
+    crystalRef.current.rotation.x = Math.sin(clockT * 0.3 + phase) * 0.2;
 
     // Pulse scale
-    const pulseBase = 1.0 + Math.sin(t * 1.5 + phase) * 0.05;
+    const pulseBase = 1.0 + Math.sin(clockT * 1.5 + phase) * 0.05;
     const targetScale = hovered ? 1.3 : pulseBase;
     const current = crystalRef.current.scale.x;
     const lerped = THREE.MathUtils.lerp(current, targetScale, 0.1);
